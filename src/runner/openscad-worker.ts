@@ -34,6 +34,10 @@ function mkdirp(instance: any, path: string) {
   }
 }
 
+function dirname(path: string) {
+  return path.split('/').slice(0, -1).join('/') || '/';
+}
+
 self.addEventListener('message', async (e: MessageEvent<OpenSCADInvocation>) => {
   const {
     mountArchives,
@@ -117,6 +121,14 @@ self.addEventListener('message', async (e: MessageEvent<OpenSCADInvocation>) => 
           throw new Error(`Error while trying to write ${source.path}: ${e}`);
         }
       }
+    }
+
+    if (mountArchives && inputs) {
+      const sourceDirs = new Set(inputs
+        .filter(source => source.path?.endsWith('.scad'))
+        .map(source => dirname(source.path))
+        .filter(dir => dir !== '/'));
+      await Promise.all([...sourceDirs].map(dir => symlinkLibraries(deployedArchiveNames, instance.FS, '/libraries', dir)));
     }
 
     console.log('Invoking OpenSCAD with: ', args)
