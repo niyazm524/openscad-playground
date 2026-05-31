@@ -159,6 +159,19 @@ async function requestRootPermission(rootHandle: FileSystemDirectoryHandle) {
   }
 }
 
+async function queryRootPermission(rootHandle: FileSystemDirectoryHandle) {
+  const handle = rootHandle as any;
+  if (!handle.queryPermission) {
+    return 'granted';
+  }
+  try {
+    return await handle.queryPermission({mode: 'readwrite'});
+  } catch (e) {
+    console.warn('Failed to query native workspace permission:', e);
+    return 'denied';
+  }
+}
+
 type ScanResults = {
   sources: Source[],
   treeNodes: TreeNode[],
@@ -206,6 +219,43 @@ export class NativeWorkspace {
       return null;
     }
     return NativeWorkspace.fromHandle(rootHandle);
+  }
+
+  static async restoreSavedWhenAllowed(onRestore: (workspace: NativeWorkspace) => void | Promise<void>) {
+    if (!NativeWorkspace.canOpen()) {
+      return () => {};
+    }
+    const rootHandle = await readSavedRootHandle();
+    if (!rootHandle) {
+      return () => {};
+    }
+    if (await queryRootPermission(rootHandle) === 'granted') {
+      await onRestore(await NativeWorkspace.fromHandle(rootHandle));
+      return () => {};
+    }
+
+    let disposed = false;
+    const removeListeners = () => {
+      window.removeEventListener('pointerdown', restoreOnUserActivation, true);
+      window.removeEventListener('keydown', restoreOnUserActivation, true);
+    };
+    const cleanup = () => {
+      disposed = true;
+      removeListeners();
+    };
+    const restoreOnUserActivation = async () => {
+      if (disposed) {
+        return;
+      }
+      removeListeners();
+      if (!await requestRootPermission(rootHandle) || disposed) {
+        return;
+      }
+      await onRestore(await NativeWorkspace.fromHandle(rootHandle));
+    };
+    window.addEventListener('pointerdown', restoreOnUserActivation, true);
+    window.addEventListener('keydown', restoreOnUserActivation, true);
+    return cleanup;
   }
 
   static async fromHandle(rootHandle: FileSystemDirectoryHandle) {

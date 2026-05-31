@@ -25,17 +25,25 @@ export function App({initialState, statePersister, fs}: {initialState: State, st
 
   useEffect(() => {
     let cancelled = false;
-    NativeWorkspace.restoreSaved()
-      .then(async workspace => {
-        if (!workspace || cancelled) {
-          return;
+    let cleanupRestore = () => {};
+    NativeWorkspace.restoreSavedWhenAllowed(async workspace => {
+      if (cancelled) {
+        return;
+      }
+      setWorkspace(workspace);
+      await model.openWorkspace(workspace);
+    })
+      .then(cleanup => {
+        if (cancelled) {
+          cleanup();
+        } else {
+          cleanupRestore = cleanup;
         }
-        setWorkspace(workspace);
-        await model.openWorkspace(workspace);
       })
       .catch(e => console.warn('Failed to restore native workspace:', e));
     return () => {
       cancelled = true;
+      cleanupRestore();
     };
   }, []);
 
