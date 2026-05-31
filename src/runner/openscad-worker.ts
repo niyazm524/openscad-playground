@@ -108,7 +108,7 @@ self.addEventListener('message', async (e: MessageEvent<OpenSCADInvocation>) => 
       for (const source of inputs) {
         try {
           console.log(`Writing ${source.path}`);
-          if (source.content == null && source.path != null && source.url == null) {
+          if (source.content == null && source.data == null && source.path != null && source.url == null) {
             if (!instance.FS.isFile(source.path)) {
               console.error(`File ${source.path} does not exist!`);
             }
