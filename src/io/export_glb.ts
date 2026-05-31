@@ -21,16 +21,16 @@ function createPrimitive(doc: Document, baseColorFactor: Color, {positions, indi
         .setAttribute('POSITION',
             doc.createAccessor()
                 .setType(Accessor.Type.VEC3)
-                .setArray(positions))
+                .setArray(positions as any))
         .setIndices(
             doc.createAccessor()
                 .setType(Accessor.Type.SCALAR)
-                .setArray(indices));
+                .setArray(indices as any));
     if (colors) {
         prim.setAttribute('COLOR_0',
             doc.createAccessor()
                 .setType(Accessor.Type.VEC3)
-                .setArray(colors));
+                .setArray(colors as any));
     }
     return prim;
 }

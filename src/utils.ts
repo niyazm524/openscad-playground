@@ -151,9 +151,11 @@ export function downloadUrl(url: string, filename: string) {
   link.parentNode?.removeChild(link);
 }
 
-export async function fetchSource(fs: FS, {content, path, url}: Source): Promise<Uint8Array> {
+export async function fetchSource(fs: FS, {content, data, path, url}: Source): Promise<Uint8Array> {
   const isText = path.endsWith('.scad') || path.endsWith('.json');
-  if (content) {
+  if (data) {
+    return data;
+  } else if (content != null) {
     return new TextEncoder().encode(content);
   } else if (url) {
     if (isText) {

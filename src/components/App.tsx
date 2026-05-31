@@ -1,22 +1,27 @@
 // Portions of this file are Copyright 2021 Google LLC, and licensed under GPL2+. See COPYING.
 
-import React, { CSSProperties, useEffect, useState } from 'react';
+import React, { CSSProperties, useEffect, useMemo, useState } from 'react';
 import {MultiLayoutComponentId, State, StatePersister} from '../state/app-state'
 import { Model } from '../state/model';
 import EditorPanel from './EditorPanel';
 import ViewerPanel from './ViewerPanel';
 import Footer from './Footer';
-import { ModelContext, FSContext } from './contexts';
+import { ModelContext, FSContext, NativeWorkspaceContext } from './contexts';
 import PanelSwitcher from './PanelSwitcher';
 import { ConfirmDialog } from 'primereact/confirmdialog';
 import CustomizerPanel from './CustomizerPanel';
+import { NativeWorkspace } from '../fs/native-workspace.ts';
 
 
 export function App({initialState, statePersister, fs}: {initialState: State, statePersister: StatePersister, fs: FS}) {
   const [state, setState] = useState(initialState);
+  const [workspace, setWorkspace] = useState<NativeWorkspace | null>(null);
   
-  const model = new Model(fs, state, setState, statePersister);
-  useEffect(() => model.init());
+  const model = useMemo(
+    () => new Model(fs, workspace, state, setState, statePersister),
+    [fs, workspace, state, statePersister],
+  );
+  useEffect(() => model.init(), [model]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -35,7 +40,7 @@ export function App({initialState, statePersister, fs}: {initialState: State, st
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [model]);
 
   const zIndexOfPanelsDependingOnFocus = {
     editor: {
@@ -76,7 +81,8 @@ export function App({initialState, statePersister, fs}: {initialState: State, st
   return (
     <ModelContext.Provider value={model}>
       <FSContext.Provider value={fs}>
-        <div className='flex flex-column' style={{
+        <NativeWorkspaceContext.Provider value={{workspace, setWorkspace}}>
+          <div className='flex flex-column' style={{
             flex: 1,
           }}>
           
@@ -103,7 +109,8 @@ export function App({initialState, statePersister, fs}: {initialState: State, st
 
           <Footer />
           <ConfirmDialog />
-        </div>
+          </div>
+        </NativeWorkspaceContext.Provider>
       </FSContext.Provider>
     </ModelContext.Provider>
   );

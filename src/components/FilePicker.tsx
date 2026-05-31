@@ -3,7 +3,7 @@
 import React, { CSSProperties, useContext } from 'react';
 import { TreeSelect } from 'primereact/treeselect';
 import { TreeNode } from 'primereact/treenode';
-import { ModelContext, FSContext } from './contexts.ts';
+import { ModelContext, FSContext, NativeWorkspaceContext } from './contexts.ts';
 import { getParentDir, join } from '../fs/filesystem.ts';
 import { defaultSourcePath } from '../state/initial-state.ts';
 import { zipArchives } from '../fs/zip-archives.ts';
@@ -86,11 +86,15 @@ export default function FilePicker({className, style}: {className?: string, styl
   const state = model.state;
 
   const fs = useContext(FSContext);
+  const workspaceContext = useContext(NativeWorkspaceContext);
 
   const fsItems: TreeNode[] = [];
+  if (workspaceContext?.workspace) {
+    fsItems.push(...workspaceContext.workspace.treeNodes);
+  }
   for (const {path} of state.params.sources) {
     const parent = getParentDir(path);
-    if (parent === '/') {
+    if (parent === '/' && !workspaceContext?.workspace?.hasPath(path)) {
       fsItems.push({
         icon: 'pi pi-home',
         label: path.split('/').pop(),
@@ -101,7 +105,7 @@ export default function FilePicker({className, style}: {className?: string, styl
     }
   }
   if (fs) {
-    fsItems.push(...listFilesAsNodes(fs, '/'));
+    fsItems.push(...listFilesAsNodes(fs, '/', path => !workspaceContext?.workspace?.hasPath(path)));
   }
 
   return (

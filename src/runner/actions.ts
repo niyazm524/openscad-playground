@@ -21,13 +21,20 @@ export const checkSyntax =
       activePath,
       sources,
     } = sargs;
-    
-    const content = '$preview=true;\n' + sources[0].content;
+
+    const activeSource = sources.find(source => source.path === activePath);
+    if (!activeSource) {
+      throw new Error('Active path not found in sources!');
+    }
+    if (activeSource.content == null) {
+      throw new Error('Active source content is null!');
+    }
+    const content = '$preview=true;\n' + activeSource.content;
 
     const outFile = 'out.json';
     const job = spawnOpenSCAD({
       mountArchives: true,
-      inputs: sources,
+      inputs: sources.map(source => source.path === activePath ? {...source, content} : source),
       args: [activePath, "-o", outFile, "--export-format=param"],
       outputPaths: [outFile],
     }, (streams) => {
@@ -56,7 +63,7 @@ export const checkSyntax =
 
           res({
             ...processMergedOutputs(result.mergedOutputs, {shiftSourceLines: {
-              sourcePath: sources[0].path,
+              sourcePath: activeSource.path,
               skipLines: 1,
             }}),
             parameterSet,
@@ -185,4 +192,3 @@ export const render =
       return () => job.kill()
     });
   });
-

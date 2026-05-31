@@ -18,6 +18,22 @@ function callback(payload: OpenSCADInvocationCallback) {
   self.postMessage(payload);
 }
 
+function mkdirp(instance: any, path: string) {
+  const dir = path.split('/').slice(0, -1).join('/') || '/';
+  let current = '';
+  for (const part of dir.split('/').filter(Boolean)) {
+    current += '/' + part;
+    try {
+      instance.FS.mkdir(current);
+    } catch (e) {
+      const info = instance.FS.analyzePath(current);
+      if (!info?.exists) {
+        throw e;
+      }
+    }
+  }
+}
+
 self.addEventListener('message', async (e: MessageEvent<OpenSCADInvocation>) => {
   const {
     mountArchives,
@@ -93,6 +109,7 @@ self.addEventListener('message', async (e: MessageEvent<OpenSCADInvocation>) => 
               console.error(`File ${source.path} does not exist!`);
             }
           } else {
+            mkdirp(instance, source.path);
             instance.FS.writeFile(source.path, await fetchSource(instance.FS, source));
           }
         } catch (e) {

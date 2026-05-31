@@ -10,8 +10,9 @@ import { MenuItem } from 'primereact/menuitem';
 import { Menu } from 'primereact/menu';
 import { buildUrlForStateParams } from '../state/fragment-state.ts';
 import { getBlankProjectState, defaultSourcePath } from '../state/initial-state.ts';
-import { ModelContext, FSContext } from './contexts.ts';
+import { ModelContext, NativeWorkspaceContext } from './contexts.ts';
 import FilePicker, {  } from './FilePicker.tsx';
+import { NativeWorkspace } from '../fs/native-workspace.ts';
 
 // const isMonacoSupported = false;
 const isMonacoSupported = (() => {
@@ -31,6 +32,7 @@ export default function EditorPanel({className, style}: {className?: string, sty
   const model = useContext(ModelContext);
   if (!model) throw new Error('No model');
 
+  const workspaceContext = useContext(NativeWorkspaceContext);
   const menu = useRef<Menu>(null);
 
   const state = model.state;
@@ -59,10 +61,10 @@ export default function EditorPanel({className, style}: {className?: string, sty
       run: () => model.render({isPreview: true, now: true})
     });
     editor.addAction({
-      id: "openscad-save-do-nothing",
-      label: "Save (disabled)",
+      id: "openscad-save-current-file",
+      label: "Save OpenSCAD file",
       keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
-      run: () => {}
+      run: () => model.saveCurrentFile()
     });
     editor.addAction({
       id: "openscad-save-project",
@@ -104,10 +106,62 @@ export default function EditorPanel({className, style}: {className?: string, sty
             separator: true
           },  
           {
+            label: 'Open workspace folder',
+            icon: 'pi pi-folder-open',
+            disabled: !NativeWorkspace.canOpen(),
+            command: async () => {
+              const workspace = await NativeWorkspace.open();
+              workspaceContext?.setWorkspace(workspace);
+              await model.openWorkspace(workspace);
+            },
+          },
+          ...(workspaceContext?.workspace ? [
+            {
+              label: `Refresh ${workspaceContext.workspace.name}`,
+              icon: 'pi pi-refresh',
+              command: async () => {
+                const workspace = await workspaceContext.workspace!.reload();
+                workspaceContext.setWorkspace(workspace);
+                if (!workspace.hasPath(state.params.activePath)) {
+                  await model.openWorkspace(workspace);
+                }
+              },
+            },
+            {
+              label: 'New project folder',
+              icon: 'pi pi-folder-plus',
+              command: async () => {
+                const name = window.prompt('Project folder name', 'untitled');
+                if (!name) return;
+                const activePath = await workspaceContext.workspace!.createProject(name);
+                const workspace = await workspaceContext.workspace!.reload();
+                workspaceContext.setWorkspace(workspace);
+                await model.openWorkspaceFile(workspace, activePath);
+              },
+            },
+          ] as MenuItem[] : []),
+          {
+            separator: true
+          },  
+          {
             // TODO: popup to ask for file name
-            label: "New file",
+            label: workspaceContext?.workspace ? "New file in project" : "New file",
             icon: 'pi pi-plus',
-            disabled: true,
+            disabled: !workspaceContext?.workspace,
+            command: async () => {
+              const workspace = workspaceContext?.workspace;
+              if (!workspace) return;
+              const defaultPath = workspace.defaultNewFilePath(state.params.activePath);
+              const rawPath = window.prompt('Workspace path', defaultPath);
+              if (!rawPath) return;
+              const path = rawPath.startsWith('/')
+                ? rawPath
+                : `${state.params.activePath.substring(0, state.params.activePath.lastIndexOf('/'))}/${rawPath}`;
+              await workspace.createTextFile(path, '');
+              const refreshed = await workspace.reload();
+              workspaceContext.setWorkspace(refreshed);
+              await model.openWorkspaceFile(refreshed, path);
+            },
           },
           {
             label: "Copy to new file",

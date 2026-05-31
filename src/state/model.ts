@@ -1,7 +1,7 @@
 // Portions of this file are Copyright 2021 Google LLC, and licensed under GPL2+. See COPYING.
 
 import { checkSyntax, render, RenderArgs, RenderOutput } from "../runner/actions.ts";
-import { MultiLayoutComponentId, SingleLayoutComponentId, State, StatePersister } from "./app-state.ts";
+import { MultiLayoutComponentId, SingleLayoutComponentId, Source, State, StatePersister } from "./app-state.ts";
 import { VALID_EXPORT_FORMATS_2D, VALID_EXPORT_FORMATS_3D } from './formats.ts';
 import { bubbleUpDeepMutations } from "./deep-mutate.ts";
 import { downloadUrl, fetchSource, formatBytes, formatMillis, readFileAsDataURL } from '../utils.ts'
@@ -13,11 +13,14 @@ import { parseOff } from "../io/import_off.ts";
 import { exportGlb } from "../io/export_glb.ts";
 import { export3MF } from "../io/export_3mf.ts";
 import chroma from "chroma-js";
+import { NativeWorkspace } from "../fs/native-workspace.ts";
 
 const githubRx = /^https:\/\/github.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/;
+const workspaceSaveDelayMillis = 500;
+const workspaceSaveTimers = new Map<string, number>();
 
 export class Model {
-  constructor(private fs: FS, public state: State, private setStateCallback?: (state: State) => void, 
+  constructor(private fs: FS, private workspace: NativeWorkspace | null, public state: State, private setStateCallback?: (state: State) => void, 
     private statePersister?: StatePersister) {
   }
   
@@ -118,11 +121,20 @@ export class Model {
     })
   }
 
-  openFile(path: string) {
+  async openFile(path: string) {
     // console.log(`openFile: ${path}`);
+    let workspaceSource = this.workspace?.getSource(path);
+    if (workspaceSource && workspaceSource.content == null && workspaceSource.data == null) {
+      workspaceSource = {...workspaceSource, content: await this.workspace!.readTextFile(path)};
+    }
+
     if (this.mutate(s => {
       if (s.params.activePath != path) {
         const readSource = (path: string) => {
+          const nativeSource = this.workspace?.getSource(path);
+          if (nativeSource) {
+            return nativeSource.content ?? '';
+          }
           try {
             return new TextDecoder("utf-8").decode(this.fs.readFileSync(path));
           } catch (e) {
@@ -136,8 +148,9 @@ export class Model {
 
         s.params.activePath = path;
         if (!s.params.sources.find(src => src.path === path)) {
-          const content = readSource(path);
-          s.params.sources = [...s.params.sources, {path, content}];
+          const content = workspaceSource?.content ?? readSource(path);
+          const data = workspaceSource?.data;
+          s.params.sources = [...s.params.sources, {path, content, data}];
         }
         s.lastCheckerRun = undefined;
         s.output = undefined;
@@ -158,13 +171,95 @@ export class Model {
   }
   set source(source: string) {
     if (this.mutate(s => s.params.sources = s.params.sources.map(src => src.path === s.params.activePath ? {path: src.path, content: source} : src))) {
+      this.saveCurrentWorkspaceFile(source);
       this.processSource();
     }
   }
 
+  async openWorkspace(workspace: NativeWorkspace) {
+    const activePath = workspace.firstScadPath ?? workspace.sources.find(source => source.path.endsWith('.scad'))?.path;
+    if (!activePath) {
+      this.mutate(s => {
+        s.error = `Workspace "${workspace.name}" has no .scad files under project folders.`;
+      });
+      return;
+    }
+    await this.openWorkspaceFile(workspace, activePath);
+  }
+
+  async openWorkspaceFile(workspace: NativeWorkspace, activePath: string) {
+    this.workspace = workspace;
+    const source = workspace.getSource(activePath);
+    if (this.mutate(s => {
+      s.params.activePath = activePath;
+      s.params.sources = source ? [source] : [{path: activePath, content: ''}];
+      s.lastCheckerRun = undefined;
+      s.output = undefined;
+      s.export = undefined;
+      s.preview = undefined;
+      s.currentRunLogs = undefined;
+      s.error = undefined;
+      s.is2D = undefined;
+    })) {
+      this.processSource();
+    }
+  }
+
+  async saveCurrentFile() {
+    const active = this.state.params.sources.find(src => src.path === this.state.params.activePath);
+    if (this.workspace && active?.content != null && this.workspace.hasPath(active.path)) {
+      const key = `${this.workspace.name}:${active.path}`;
+      const pending = workspaceSaveTimers.get(key);
+      if (pending) {
+        window.clearTimeout(pending);
+        workspaceSaveTimers.delete(key);
+      }
+      await this.workspace.saveTextFile(active.path, active.content);
+      return;
+    }
+    await this.saveProject();
+  }
+
+  private saveCurrentWorkspaceFile(content: string) {
+    const {activePath} = this.state.params;
+    if (!this.workspace?.hasPath(activePath)) {
+      return;
+    }
+    const workspace = this.workspace;
+    const key = `${workspace.name}:${activePath}`;
+    const pending = workspaceSaveTimers.get(key);
+    if (pending) {
+      window.clearTimeout(pending);
+    }
+    workspaceSaveTimers.set(key, window.setTimeout(() => {
+      workspaceSaveTimers.delete(key);
+      workspace.saveTextFile(activePath, content).catch(e => {
+        console.error(`Failed to save ${activePath}:`, e);
+        this.mutate(s => s.error = `${e}`);
+      });
+    }, workspaceSaveDelayMillis));
+  }
+
+  private getRunSources() {
+    const sourcesByPath = new Map<string, Source>();
+    for (const source of this.workspace?.sources ?? []) {
+      sourcesByPath.set(source.path, source);
+      if (source.path.startsWith('/libraries/')) {
+        const rootAlias = '/' + source.path.substring('/libraries/'.length);
+        if (!sourcesByPath.has(rootAlias)) {
+          sourcesByPath.set(rootAlias, {...source, path: rootAlias});
+        }
+      }
+    }
+    for (const source of this.state.params.sources) {
+      sourcesByPath.set(source.path, source);
+    }
+    return [...sourcesByPath.values()];
+  }
+
   private async processSource() {
     let src = this.state.params.sources.find(src => src.path === this.state.params.activePath);
-    if (src && src.content == null) {
+    if (src && src.content == null && src.data == null) {
       let {path, url} = src;
       // Transform https://github.com/tenstad/keyboard/blob/main/keyboard.scad to https://raw.githubusercontent.com/tenstad/keyboard/refs/heads/main/keyboard.scad
       let match;
@@ -176,7 +271,7 @@ export class Model {
         s.params.sources = s.params.sources.map(src => src.path === s.params.activePath ? {...src, content} : src);
       });
     }
-    if (this.source.trim() !== '') {
+    if (this.source.trim() !== '' || src?.data != null) {
       if (this.state.params.activePath.endsWith('.scad')) {
         this.checkSyntax();
       }
@@ -189,7 +284,7 @@ export class Model {
     try {
       const checkerRun = await checkSyntax({
         activePath: this.state.params.activePath,
-        sources: this.state.params.sources,
+        sources: this.getRunSources(),
       })({now: false});
       this.mutate(s => {
         s.lastCheckerRun = checkerRun;
@@ -308,9 +403,8 @@ export class Model {
 
   async saveProject() {
     if (this.state.params.sources.length == 1) {
-      const content = this.state.params.sources[0].content;
-      const contentBytes = new TextEncoder().encode(content);
-      const blob = new Blob([contentBytes], {type: 'text/plain'});
+      const content = this.state.params.sources[0].content ?? '';
+      const blob = new Blob([content], {type: 'text/plain'});
       const file = new File([blob], this.state.params.activePath.split('/').pop()!);
       downloadUrl(URL.createObjectURL(file), file.name);
     } else {
@@ -347,10 +441,10 @@ export class Model {
 
     let {
       activePath,
-      sources,
       vars,
       features,
     } = this.state.params;
+    let sources = this.getRunSources();
 
     let is2D = this.state.is2D;
 

@@ -12,6 +12,7 @@ export type Source = {
   path: string,
   url?: string,
   content?: string,
+  data?: Uint8Array,
 };
 
 export interface FileOutput {
