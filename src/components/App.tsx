@@ -24,6 +24,22 @@ export function App({initialState, statePersister, fs}: {initialState: State, st
   useEffect(() => model.init(), [model]);
 
   useEffect(() => {
+    let cancelled = false;
+    NativeWorkspace.restoreSaved()
+      .then(async workspace => {
+        if (!workspace || cancelled) {
+          return;
+        }
+        setWorkspace(workspace);
+        await model.openWorkspace(workspace);
+      })
+      .catch(e => console.warn('Failed to restore native workspace:', e));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'F5') {
         event.preventDefault();

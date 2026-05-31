@@ -27,6 +27,10 @@ const sourceExtensions = new Set([
   '.woff2',
 ]);
 
+const workspaceDbName = 'openscad-playground-native-workspace';
+const workspaceStoreName = 'handles';
+const lastWorkspaceKey = 'last-workspace-root';
+
 function extensionOf(name: string) {
   const i = name.lastIndexOf('.');
   return i < 0 ? '' : name.substring(i).toLowerCase();
@@ -96,6 +100,65 @@ async function writeTextFile(handle: FileSystemFileHandle, content: string) {
   await writable.close();
 }
 
+function idbRequest<T>(request: IDBRequest<T>) {
+  return new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function openWorkspaceDb() {
+  if (!('indexedDB' in window)) {
+    throw new Error('IndexedDB is not available');
+  }
+  const request = window.indexedDB.open(workspaceDbName, 1);
+  request.onupgradeneeded = () => {
+    if (!request.result.objectStoreNames.contains(workspaceStoreName)) {
+      request.result.createObjectStore(workspaceStoreName);
+    }
+  };
+  return idbRequest(request);
+}
+
+async function readSavedRootHandle() {
+  const db = await openWorkspaceDb();
+  try {
+    const transaction = db.transaction(workspaceStoreName, 'readonly');
+    const store = transaction.objectStore(workspaceStoreName);
+    return await idbRequest<FileSystemDirectoryHandle | undefined>(store.get(lastWorkspaceKey));
+  } finally {
+    db.close();
+  }
+}
+
+async function saveRootHandle(rootHandle: FileSystemDirectoryHandle) {
+  const db = await openWorkspaceDb();
+  try {
+    const transaction = db.transaction(workspaceStoreName, 'readwrite');
+    const store = transaction.objectStore(workspaceStoreName);
+    await idbRequest(store.put(rootHandle, lastWorkspaceKey));
+  } finally {
+    db.close();
+  }
+}
+
+async function requestRootPermission(rootHandle: FileSystemDirectoryHandle) {
+  const options = {mode: 'readwrite'};
+  const handle = rootHandle as any;
+  if (!handle.queryPermission && !handle.requestPermission) {
+    return true;
+  }
+  try {
+    if (await handle.queryPermission?.(options) === 'granted') {
+      return true;
+    }
+    return await handle.requestPermission?.(options) === 'granted';
+  } catch (e) {
+    console.warn('Failed to request native workspace permission:', e);
+    return false;
+  }
+}
+
 type ScanResults = {
   sources: Source[],
   treeNodes: TreeNode[],
@@ -126,6 +189,22 @@ export class NativeWorkspace {
       mode: 'readwrite',
       startIn: 'documents',
     });
+    await saveRootHandle(rootHandle);
+    await requestRootPermission(rootHandle);
+    return NativeWorkspace.fromHandle(rootHandle);
+  }
+
+  static async restoreSaved() {
+    if (!NativeWorkspace.canOpen()) {
+      return null;
+    }
+    const rootHandle = await readSavedRootHandle();
+    if (!rootHandle) {
+      return null;
+    }
+    if (!await requestRootPermission(rootHandle)) {
+      return null;
+    }
     return NativeWorkspace.fromHandle(rootHandle);
   }
 
