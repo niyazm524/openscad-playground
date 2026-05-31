@@ -18,8 +18,7 @@ import { NativeWorkspace } from '../fs/native-workspace.ts';
 const isMonacoSupported = (() => {
   const ua = window.navigator.userAgent;
   const iosWk = ua.match(/iPad|iPhone/i) && ua.match(/WebKit/i);
-  const android = ua.match(/Android/i);
-  return !(iosWk || android);
+  return !iosWk;
 })();
 
 let monacoInstance: Monaco | null = null;
