@@ -1,6 +1,6 @@
 // Portions of this file are Copyright 2021 Google LLC, and licensed under GPL2+. See COPYING.
 
-import React, { CSSProperties, useContext, useRef, useState } from 'react';
+import React, { CSSProperties, useContext, useEffect, useRef, useState } from 'react';
 import Editor, { loader, Monaco } from '@monaco-editor/react';
 import openscadEditorOptions from '../language/openscad-editor-options.ts';
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api';
@@ -36,6 +36,7 @@ export default function EditorPanel({className, style}: {className?: string, sty
   const menu = useRef<Menu>(null);
 
   const state = model.state;
+  const editorLanguage = state.params.activePath.endsWith('.scad') ? 'openscad' : 'plaintext';
 
   const [editor, setEditor] = useState(null as monaco.editor.IStandaloneCodeEditor | null)
 
@@ -74,6 +75,13 @@ export default function EditorPanel({className, style}: {className?: string, sty
     });
     setEditor(editor)
   }
+
+  useEffect(() => {
+    const editorModel = editor?.getModel();
+    if (editorModel && monacoInstance) {
+      monacoInstance.editor.setModelLanguage(editorModel, editorLanguage);
+    }
+  }, [editor, editorLanguage, state.params.activePath]);
 
   return (
     <div className={`editor-panel ${className ?? ''}`} style={{
@@ -221,7 +229,8 @@ export default function EditorPanel({className, style}: {className?: string, sty
         {isMonacoSupported && (
           <Editor
             className="openscad-editor absolute-fill"
-            defaultLanguage="openscad"
+            defaultLanguage={editorLanguage}
+            language={editorLanguage}
             path={state.params.activePath}
             value={model.source}
             onChange={s => model.source = s ?? ''}
