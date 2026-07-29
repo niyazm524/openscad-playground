@@ -220,6 +220,7 @@ export default function ViewerPanel({className, style}: {className?: string, sty
         min-camera-orbit="auto 0deg auto"
         camera-controls
         ar
+        ar-modes="webxr"
         ref={modelViewerRef}
       >
         <span slot="progress-bar"></span>
