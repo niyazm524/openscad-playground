@@ -203,7 +203,6 @@ export default function ViewerPanel({className, style}: {className?: string, sty
       }
 
       <model-viewer
-        orientation="0deg -90deg 0deg"
         class="main-viewer"
         src={modelUri}
         style={{

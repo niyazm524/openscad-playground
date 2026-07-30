@@ -47,8 +47,8 @@ function getGeom(data: IndexedPolyhedron): Geom {
             const offset = verticesAdded * 3;
             const vertex = data.vertices[i];
             positions[offset] = vertex.x;
-            positions[offset + 1] = vertex.y;
-            positions[offset + 2] = vertex.z;
+            positions[offset + 1] = vertex.z;
+            positions[offset + 2] = -vertex.y;
             index = verticesAdded++;
             addedVertices.set(i, index);
         }
